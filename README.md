@@ -47,7 +47,7 @@ filter shaders, run on the CPU by default and on the GPU with libprocessing.
 `resetShader()`, on both renderers.
 `loadShader("frag.glsl", "vert.glsl")` (or `createShader(frag, vert)`) adds a
 vertex shader with Processing's attributes, matrices and varyings, on both
-renderers (libprocessing needs the lp-fork).
+renderers.
 
 `clip(x, y, w, h)` / `noClip()`, `hint(DISABLE_DEPTH_TEST)`, `link(url)`, `launch(...)`, `saveStream(target, source)`, and
 `loadJSONObject`, `loadJSONArray`, `parseJSONObject`, `parseJSONArray`,
@@ -117,16 +117,16 @@ For the libprocessing renderer (picked in the toolbar menu left of the mode
 selector), build a second runner. It compiles Bevy, so the first build takes
 a while, and it needs Rust stable and GLFW 3.4. It uses your own
 libprocessing checkout (`LIBPROCESSING_DIR`, then `~/lp-fork`, then `~/sketchbook/libprocessing`)
-when there is one, and the pinned upstream commit otherwise:
+when there is one, and otherwise the commit of
+[our fork](https://github.com/llamasjc/libprocessing) that RustMode pins, the one releases ship:
 
 ```sh
 runner/build-libprocessing.sh
 # binary at runner/target-libprocessing/release/luamode-runner
 ```
 
-With `~/lp-fork` (preferred over `~/sketchbook/libprocessing` when both are
-there) a frame costs one engine update instead of two, and ellipses and lines
-draw faster; the window then shows each frame one frame after it's drawn.
+`~/lp-fork` is preferred over `~/sketchbook/libprocessing` when both are
+there. With the fork a frame costs one engine update, and the window shows each frame one frame after it's drawn.
 RustMode's README has the details. If the build stops with `Terminated` or
 `SIGTERM`, it ran out of memory: run it again with `CARGO_BUILD_JOBS=2`.
 

@@ -4,7 +4,7 @@
 #
 # Uses your own libprocessing checkout when there is one: LIBPROCESSING_DIR,
 # then ~/lp-fork, then ~/sketchbook/libprocessing. Otherwise the libprocessing
-# commit pinned in RustMode's Cargo.toml.
+# commit pinned in RustMode's Cargo.toml (our fork, github.com/llamasjc/libprocessing).
 #
 #   --upstream  build from the pinned commit even with a checkout, and copy
 #               the runner to mode/runner/<platform>-libprocessing/, which is
@@ -27,10 +27,10 @@ if [ -f "$FORK/crates/processing_render/Cargo.toml" ]; then
   # RustMode's build.rs checks this same checkout for what it supports
   export LIBPROCESSING_DIR="$FORK"
   for c in processing_core processing_render processing_input processing_glfw; do
-    ARGS+=(--config "patch.\"https://github.com/processing/libprocessing\".$c.path=\"$FORK/crates/$c\"")
+    ARGS+=(--config "patch.\"https://github.com/llamasjc/libprocessing\".$c.path=\"$FORK/crates/$c\"")
   done
 else
-  echo "libprocessing: the pinned upstream commit (no checkout at $FORK)"
+  echo "libprocessing: the pinned commit (no checkout at $FORK)"
 fi
 if [ "$UPSTREAM" = 1 ]; then
   # own target folder so it never overwrites your fork build; after the first
