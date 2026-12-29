@@ -375,7 +375,10 @@ fn sync_frame_globals(lua: &Lua) {
     }
 }
 
-const CODED: i64 = 0xFFFF;
+/// Processing's CODED is the character U+FFFF. As a string, like every other
+/// key, it can be compared: `key >= "a" and key <= "z"` is false for Shift and
+/// the arrows, where a number would stop the sketch.
+const CODED: &str = "\u{FFFF}";
 
 /// A Lua number argument as f64, with a readable complaint otherwise.
 fn num(v: &LuaValue, what: &str) -> LuaResult<f64> {
@@ -861,6 +864,7 @@ fn register_globals(lua: &Lua) -> LuaResult<()> {
                     None => return Err(LuaError::RuntimeError(format!("{name}() expects numbers"))),
                 }
             }
+            light_color(name, &args, &mut v);
             match processing::three(name, &v) {
                 Ok(r) => Ok(r.map(|x| x as f64)),
                 Err(e) => Err(LuaError::RuntimeError(format!("{name}(): {e}"))),
@@ -1395,6 +1399,20 @@ fn unpack_color(args: LuaMultiValue) -> [f32; 4] {
     }
     let vals: Vec<f32> = args.iter().filter_map(|v| v.to_num()).collect();
     processing::resolve_color(&vals)
+}
+
+/// Lights and materials take their color in the current colorMode, like fill():
+/// after colorMode(RGB, 1), directionalLight(0.8, 0.8, 0.8, ...) is a bright
+/// light. The engine wants 0 to 255, so the color at the front is converted.
+fn light_color(name: &str, args: &LuaMultiValue, v: &mut Vec<f32>) {
+    let color = match (name, v.len()) {
+        ("ambientLight" | "lightSpecular" | "ambient" | "specular" | "emissive", 1) => 1,
+        ("ambientLight" | "lightSpecular" | "ambient" | "specular" | "emissive", 3..) => 3,
+        ("directionalLight" | "pointLight", 6..) | ("spotLight", 11..) => 3,
+        _ => return,
+    };
+    let c = unpack_color(args.iter().take(color).cloned().collect());
+    v.splice(..color, c[..3].iter().copied());
 }
 
 // A color from color() is one integer, 0xAARRGGBB, like Processing's. Small

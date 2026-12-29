@@ -36,7 +36,7 @@ function draw()
   assert(v.list[6] == nil and v.list[7] == "x" and type(v.deep.a.b) == "table" and v.n == nil)
   assert(math.type(parseJSON("42")) == "integer" and parseJSON(' "hi" ') == "hi" and parseJSON("[]")[1] == nil)
   assert(parseJSON('"\\ud83d\\ude00"') == "\xF0\x9F\x98\x80", "surrogate pair")
-  for _, bad in ipairs { "", "{", "[1,]", '{"a" 1}', "nope", "[1] x", '"abc', '{"a":}', "[" .. string.rep("[", 500) } do
+  for _, bad in ipairs { "", "{", "[1,,]", '{"a" 1}', "nope", "[1] x", '"abc', '{"a":}', "[" .. string.rep("[", 500) } do
     local ok, why = pcall(parseJSON, bad) assert(not ok and tostring(why):find("JSON"), "rejects " .. bad:sub(1, 10))
   end
   local ok, why = pcall(parseJSON, '{\n"a": 1,\n"b" 2}') assert(tostring(why):find("line 3"), "says which line: " .. tostring(why))

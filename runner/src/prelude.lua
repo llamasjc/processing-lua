@@ -146,10 +146,17 @@ function second() return os.date("*t").sec   end
 
 -- ── Strings and files ─────────────────────────────────────────────────────
 function trim(s) return (tostring(s):gsub("^%s+", ""):gsub("%s+$", "")) end
-function join(list, sep) return table.concat(list, sep or "") end
+-- TAB, ENTER and RETURN are numbers (they're compared with keyCode); as a
+-- separator they mean the character, like in Processing
+local function separator(sep)
+  if sep == TAB or sep == ENTER or sep == RETURN then return string.char(sep) end
+  return sep
+end
+function join(list, sep) return table.concat(list, separator(sep) or "") end
 -- split("a,b,c", ",") -> {"a", "b", "c"}; the separator is plain text
 function split(s, sep)
   local out, from = {}, 1
+  sep = separator(sep)
   s, sep = tostring(s), tostring(sep or " ")
   if sep == "" then
     for i = 1, #s do out[i] = s:sub(i, i) end
@@ -196,7 +203,7 @@ function nfp(n, left, right)
 end
 -- splitTokens("a, b  c", ", ") -> {"a", "b", "c"}: split on any of the characters, no empty pieces
 function splitTokens(s, delims)
-  delims = delims or " \t\n\r\f"
+  delims = separator(delims) or " \t\n\r\f"
   local out = {}
   local class = "[^" .. delims:gsub("[%]%^%-%%]", "%%%0") .. "]+"
   for piece in tostring(s):gmatch(class) do out[#out + 1] = piece end
@@ -324,6 +331,8 @@ do
       if c == close then return setmetatable(out, with_keys and JObj or JArr), i + 1 end
       if c ~= "," then decode_error(text, i, "expected ',' or '" .. close .. "'") end
       i = skip(text, i + 1)
+      -- a comma after the last item is fine, as in Processing
+      if text:sub(i, i) == close then return setmetatable(out, with_keys and JObj or JArr), i + 1 end
     end
   end
   decode_value = function(text, pos, depth)
@@ -1071,16 +1080,31 @@ do
   -- (counted from 0, as in Processing)
   local child, childCount, points = __shapeChild, __shapeChildCount, __shapePoints
   __shapeChild, __shapeChildCount, __shapePoints = nil, nil, nil
+  -- the same child every time, as in Processing: asking for it in draw()
+  -- doesn't make a new shape each frame until there is no room for more
+  local childrenOf = {}
   function Shape:getChild(key)
+    local known = childrenOf[self.id]
+    if not known then known = {} childrenOf[self.id] = known end
+    if key ~= nil and known[key] then return known[key] end
     local id, w, h = child(self.id, key)
     if id == 0 then return nil end
-    return setmetatable({ id = id, width = w, height = h }, Shape)
+    local c = setmetatable({ id = id, width = w, height = h }, Shape)
+    known[key] = c
+    return c
   end
   function Shape:getChildCount() return childCount(self.id) end
-  -- the outline points, counted from 0: v.x, v.y
-  function Shape:getVertexCount() return #points(self.id) end
+  -- the outline points, counted from 0: v.x, v.y. A file's shape never
+  -- changes, so they're fetched once, not again for every getVertex(i)
+  local pointsOf = {}
+  local function outline(id)
+    local p = pointsOf[id]
+    if not p then p = points(id) pointsOf[id] = p end
+    return p
+  end
+  function Shape:getVertexCount() return #outline(self.id) end
   function Shape:getVertex(i)
-    local p = points(self.id)[i + 1]
+    local p = outline(self.id)[i + 1]
     return p and createVector(p.x, p.y) or createVector(0, 0)
   end
   Shape.__tostring = function(s) return "shape " .. s.width .. "x" .. s.height end
@@ -2446,10 +2470,36 @@ do
 
   -- pixels of each image, counted from 0 like the canvas `pixels`
   local pixelsOf = {}
+  -- Processing shows what was written to img.pixels before an image is first
+  -- drawn even without updatePixels(). `unsent` holds the images whose pixels
+  -- were touched and that nothing has used yet; the first use sends them.
+  local unsent, used = {}, {}
+  local function touched(img)
+    if not used[img] and size(img) > 0 then unsent[img] = true end
+  end
+  local function send(img)
+    used[img] = true
+    if unsent[img] then
+      unsent[img] = nil
+      if pixelsOf[img] then updatePx(img, pixelsOf[img]) end
+    end
+  end
+  for _, name in ipairs({ "image", "texture", "background", "cursor", "blend", "copy",
+                          "imageGet", "imageSet", "imageCopy", "imageResize" }) do
+    local f = _G[name]
+    _G[name] = function(img, ...)
+      if math.type(img) == "integer" and not used[img] and (unsent[img] or pixelsOf[img]) then send(img) end
+      return f(img, ...)
+    end
+  end
+  local rawMask = imageMask
+  function imageMask(img, m) send(img) send(m) return rawMask(img, m) end
+
   local Image = {}
-  function Image.loadPixels(img) pixelsOf[img] = loadPx(img, pixelsOf[img]) end
+  function Image.loadPixels(img) pixelsOf[img] = loadPx(img, pixelsOf[img]) touched(img) end
   function Image.updatePixels(img)
     if pixelsOf[img] == nil then error("updatePixels() needs loadPixels() first", 2) end
+    unsent[img] = nil
     updatePx(img, pixelsOf[img])
   end
   -- get(x, y) -> color; get(x, y, w, h) -> a new image; get() -> a copy
@@ -2494,16 +2544,21 @@ do
       if key == "height" then local _, h = size(n) return h end
       if key == "pixels" then
         if pixelsOf[n] == nil then pixelsOf[n] = loadPx(n) end
+        touched(n)
         return pixelsOf[n]
       end
       local f = Image[key]
-      if f then return f end
+      if f then
+        if unsent[n] and key ~= "loadPixels" and key ~= "updatePixels" then send(n) end
+        return f
+      end
     end
     error("attempt to index a number value", 2)
   end
   mt.__newindex = function(n, key, v)
     if key == "pixels" and math.type(n) == "integer" and not isFont(n) and type(v) == "table" then
       pixelsOf[n] = v
+      touched(n)
       return
     end
     error("attempt to index a number value", 2)
