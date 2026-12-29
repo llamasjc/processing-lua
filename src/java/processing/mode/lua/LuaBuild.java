@@ -82,8 +82,9 @@ public final class LuaBuild {
         RunLog.log("build: runner = " + runner);
         if (runner == null && Renderer.libprocessing()) {
             return List.of(new LuaProblem(-1, -1,
-                "The libprocessing runner isn't built yet. Run LuaMode/runner/build-libprocessing.sh "
-                + "(it uses ~/sketchbook/libprocessing when it's there), or pick CPU in the toolbar.",
+                "This copy of Lua Mode has no libprocessing runner for " + LuaMode.detectPlatform()
+                + ". Pick CPU in the toolbar, get a newer release, or build the runner with "
+                + "LuaMode/runner/build-libprocessing.sh.",
                 LuaProblem.Severity.ERROR));
         }
         if (runner == null) {

@@ -21,7 +21,8 @@ for ex in "Topics/Motion/Bounce" "Basics/Image/LoadDisplayImage" "Topics/Simulat
   for _ in $(seq 1 $((SECS * 10))); do kill -0 $pid 2>/dev/null || break; sleep 0.1; done
   if kill -0 $pid 2>/dev/null; then
     kill $pid 2>/dev/null; wait $pid 2>/dev/null
-    if grep -qiE "error|panic|attempt to" "$err"; then echo "FAIL  $ex"; cat "$err"; fail=1
+    # macOS itself logs a harmless "error messaging the mach port for IMK..."
+    if grep -v 'IMKCFRunLoopWakeUpReliable' "$err" | grep -qiE "error|panic|attempt to"; then echo "FAIL  $ex"; cat "$err"; fail=1
     else echo "ok    $ex"; fi
   else
     wait $pid; rc=$?
