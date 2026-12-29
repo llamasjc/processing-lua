@@ -2492,6 +2492,9 @@ do
       return f(img, ...)
     end
   end
+  local widthOf = {}
+  local rawResize = imageResize
+  function imageResize(img, ...) widthOf[img] = nil return rawResize(img, ...) end
   local rawMask = imageMask
   function imageMask(img, m) send(img) send(m) return rawMask(img, m) end
 
@@ -2536,11 +2539,18 @@ do
 
   local mt = debug.getmetatable(0) or {}
   mt.__index = function(n, key)
+    -- img.pixels[i] in a loop: millions of times a frame, so it comes first
+    if key == "pixels" and (unsent[n] or used[n]) and pixelsOf[n] then return pixelsOf[n] end
+    if key == "width" and widthOf[n] then return widthOf[n] end
     if isFont(n) then
       local f = Font[key]
       if f then return f end
     elseif math.type(n) == "integer" then
-      if key == "width" then return (size(n)) end
+      if key == "width" then
+        local w = size(n)
+        if w > 0 then widthOf[n] = w end     -- 0 while requestImage() is still loading it
+        return w
+      end
       if key == "height" then local _, h = size(n) return h end
       if key == "pixels" then
         if pixelsOf[n] == nil then pixelsOf[n] = loadPx(n) end

@@ -42,6 +42,10 @@ function draw()
   image(two, 130, 0)
   near(140, 10, 0, 200, 200, "set")
 
+  -- width follows resize()
+  assert(two.width == 20, "width") two:resize(8, 4)
+  assert(two.width == 8 and two.height == 4 and #two.pixels + 1 == 32, "resized: " .. two.width .. " " .. #two.pixels)
+
   -- TAB, ENTER and RETURN as separators
   assert(#split("a\tb\tc", TAB) == 3 and #split("a\nb", ENTER) == 2, "split")
   assert(#splitTokens("a\t\tb", TAB) == 2 and join({ "a", "b" }, TAB) == "a\tb", "splitTokens, join")
