@@ -605,8 +605,8 @@ fn register_globals(lua: &Lua) -> LuaResult<()> {
     // shaders: prelude.lua wraps the handle into an object with :set()
     g.set("__loadShader", lua.create_function(|_, (path, vert): (LuaString, Option<LuaString>)| {
         let s = match vert {
-            Some(v) => engine::load_shader_vf(&path.to_string_lossy(), &v.to_string_lossy()),
-            None => engine::load_shader(&path.to_string_lossy()),
+            Some(v) => engine::load_shader_vf(&in_data(&path), &in_data(&v)),
+            None => engine::load_shader(&in_data(&path)),
         };
         Ok(SHADERS.with(|v| { let mut v = v.borrow_mut(); v.push(s); v.len() as i64 }))
     })?)?;
@@ -791,11 +791,13 @@ fn register_globals(lua: &Lua) -> LuaResult<()> {
     g.set("PDF", engine::PDF)?;
     g.set("SVG", engine::SVG)?;
     g.set("beginRecord", lua.create_function(|_, (a, b): (String, Option<String>)| {
+        make_folder(b.as_ref().unwrap_or(&a));
         match b { Some(path) => engine::begin_record(&a, &path), None => engine::begin_record("", &a) }
         Ok(())
     })?)?;
     g.set("endRecord", lua.create_function(|_, ()| Ok(engine::end_record()))?)?;
     g.set("beginRaw", lua.create_function(|_, (a, b): (String, Option<String>)| {
+        make_folder(b.as_ref().unwrap_or(&a));
         match b { Some(path) => engine::begin_raw(&a, &path), None => engine::begin_raw("", &a) }
         Ok(())
     })?)?;
@@ -903,10 +905,10 @@ fn register_globals(lua: &Lua) -> LuaResult<()> {
     // .otf file (also looked for in data/), or the name of an installed font.
     // Returns 0 when it can't be loaded; text then stays in the built-in font.
     g.set("createFont", lua.create_function(|_, (name, size): (LuaString, Option<f32>)| {
-        Ok(processing::create_font(&name.to_string_lossy(), size.unwrap_or(0.0)) as i64)
+        Ok(processing::create_font(&in_data(&name), size.unwrap_or(0.0)) as i64)
     })?)?;
     g.set("loadFont", lua.create_function(|_, name: LuaString| {
-        Ok(processing::create_font(&name.to_string_lossy(), 0.0) as i64)
+        Ok(processing::create_font(&in_data(&name), 0.0) as i64)
     })?)?;
     // textFont(font) or textFont(font, size); textFont(0) is the built-in font
     g.set("textFont", lua.create_function(|_, (font, size): (Option<i64>, Option<f32>)| {
@@ -1056,7 +1058,7 @@ fn register_globals(lua: &Lua) -> LuaResult<()> {
     // Images are opaque handles (u64 IDs returned by processing::load_image).
     // We store them as Lua integers.
     g.set("loadImage", lua.create_function(|_, path: LuaString| {
-        Ok(processing::load_image(&path.to_string_lossy()) as i64)
+        Ok(processing::load_image(&in_data(&path)) as i64)
     })?)?;
 
     g.set("image", lua.create_function(|_, (id, x, y, w, h): (i64, f32, f32, Option<f32>, Option<f32>)| {
@@ -1069,7 +1071,7 @@ fn register_globals(lua: &Lua) -> LuaResult<()> {
 
     // Movie and Capture: prelude.lua wraps these handles into objects
     g.set("__movieNew", lua.create_function(|_, path: LuaString| {
-        let m = engine::Movie::new(&path.to_string_lossy());
+        let m = engine::Movie::new(&in_data(&path));
         let (img, w, h) = (m.image(), m.width(), m.height());
         Ok((video_add(Video::M(m)), img as i64, w as f64, h as f64))
     })?)?;
@@ -1165,7 +1167,7 @@ fn register_globals(lua: &Lua) -> LuaResult<()> {
     // loadShape: prelude.lua wraps these into an object with width, height,
     // disableStyle() and enableStyle()
     g.set("__loadShape", lua.create_function(|_, path: LuaString| {
-        let id = processing::load_shape(&path.to_string_lossy());
+        let id = processing::load_shape(&in_data(&path));
         let (w, h) = processing::shape_size(id);
         Ok((id as i64, w as f64, h as f64))
     })?)?;
@@ -1367,10 +1369,32 @@ fn register_globals(lua: &Lua) -> LuaResult<()> {
     })?)?;
 
     g.set("saveFrame", lua.create_function(|_, name: Option<String>| {
-        processing::save_frame(&name.unwrap_or_else(|| "screen-####.png".into())); Ok(())
+        let name = name.unwrap_or_else(|| "screen-####.png".into());
+        make_folder(&name);
+        processing::save_frame(&name); Ok(())
     })?)?;
 
     Ok(())
+}
+
+// ── Files ─────────────────────────────────────────────────────────────────
+
+/// A file to load. In a one-file export the data folder is unpacked away from
+/// the program (PROCESSING_DATA_DIR), so "data/cat.png", which works in the
+/// IDE, has to be looked up there; "cat.png" is found by the engine itself.
+fn in_data(path: &LuaString) -> String {
+    let p = path.to_string_lossy().into_owned();
+    if env::var_os("PROCESSING_DATA_DIR").is_none() || std::path::Path::new(&p).exists() { return p; }
+    let rest = p.strip_prefix("./").unwrap_or(&p);
+    match rest.strip_prefix("data/").or_else(|| rest.strip_prefix("data\\")) {
+        Some(name) => engine::data_path(name),
+        None => p,
+    }
+}
+
+/// saveFrame("frames/####.png") makes the folder, as in Processing.
+pub(crate) fn make_folder(path: &str) {
+    if path.contains(['/', '\\']) { engine::save_path(path); }
 }
 
 // ── Color unpacking ───────────────────────────────────────────────────────

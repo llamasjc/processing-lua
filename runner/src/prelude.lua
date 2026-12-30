@@ -35,12 +35,39 @@ function constrain(v, lo, hi)
   if v < lo then return lo elseif v > hi then return hi else return v end
 end
 
-function dist(x1, y1, x2, y2)
+-- dist(x1, y1, x2, y2), or dist(x1, y1, z1, x2, y2, z2) in 3D
+function dist(x1, y1, x2, y2, y3, z3)
+  if z3 then
+    local dx, dy, dz = y2 - x1, y3 - y1, z3 - x2
+    return math.sqrt(dx * dx + dy * dy + dz * dz)
+  end
   local dx, dy = x2 - x1, y2 - y1
   return math.sqrt(dx * dx + dy * dy)
 end
 
-function mag(x, y) return math.sqrt(x * x + y * y) end
+function mag(x, y, z)
+  if z then return math.sqrt(x * x + y * y + z * z) end
+  return math.sqrt(x * x + y * y)
+end
+
+-- ── Finding and saving files ──────────────────────────────────────────────
+-- openData: a file to read, as given or in the data folder. The engine says
+-- where that is, because an exported sketch unpacks its data somewhere else.
+-- openOut: a file to write; the folders in its name are made, as in Processing.
+local dataFile, makeFolder = __dataFile, __makeFolder
+__dataFile, __makeFolder = nil, nil
+local function openData(path, mode)
+  path = tostring(path)
+  return io.open(path, mode) or io.open(dataFile(path), mode)
+end
+local function openOut(path, mode)
+  local f, why = io.open(path, mode)
+  if not f and tostring(path):find("[/\\]") then
+    makeFolder(tostring(path))
+    f, why = io.open(path, mode)
+  end
+  return f, why
+end
 
 -- ── Console ───────────────────────────────────────────────────────────────
 -- print() is replaced by the runner (flushes every line). io.write goes
@@ -211,7 +238,7 @@ function splitTokens(s, delims)
 end
 -- loadStrings("notes.txt") -> a list of lines, or nil if the file can't be read
 function loadStrings(path)
-  local f = io.open(path, "r") or io.open("data/" .. tostring(path), "r")
+  local f = openData(path, "r")
   if not f then
     io.stderr:write("loadStrings: could not open " .. tostring(path) .. "\n")
     return nil
@@ -222,7 +249,7 @@ function loadStrings(path)
   return lines
 end
 function saveStrings(path, lines)
-  local f, why = io.open(path, "w")
+  local f, why = openOut(path, "w")
   if not f then
     io.stderr:write("saveStrings: could not write " .. tostring(path) .. " (" .. tostring(why) .. ")\n")
     return false
@@ -423,7 +450,7 @@ do
   end
 
   function loadJSON(path)
-    local f = io.open(path, "rb") or io.open("data/" .. tostring(path), "rb")
+    local f = openData(path, "rb")
     if not f then
       io.stderr:write("loadJSON: could not open " .. tostring(path) .. "\n")
       return nil
@@ -440,7 +467,7 @@ do
   end
   function saveJSON(path, value)
     local text = toJSON(value)
-    local f, why = io.open(path, "w")
+    local f, why = openOut(path, "w")
     if not f then
       io.stderr:write("saveJSON: could not write " .. tostring(path) .. " (" .. tostring(why) .. ")\n")
       return false
@@ -572,7 +599,7 @@ end
 -- ── bytes and conversions ─────────────────────────────────────────────────
 -- loadBytes("file") -> a list of numbers 0..255 (nil if it can't be read)
 function loadBytes(path)
-  local f = io.open(path, "rb") or io.open("data/" .. path, "rb")
+  local f = openData(path, "rb")
   if not f then io.stderr:write("loadBytes: could not read " .. tostring(path) .. "\n") return nil end
   local s = f:read("a") f:close()
   local t = {}
@@ -581,7 +608,7 @@ function loadBytes(path)
 end
 -- saveBytes("file", list): each number becomes one byte
 function saveBytes(path, list)
-  local f, why = io.open(path, "wb")
+  local f, why = openOut(path, "wb")
   if not f then io.stderr:write("saveBytes: could not write " .. tostring(path) .. " (" .. tostring(why) .. ")\n") return false end
   local parts = {}
   for i, b in ipairs(list) do parts[i] = string.char(math.floor(b) % 256) end
@@ -597,12 +624,12 @@ function char(v) if type(v) == "string" then return v:sub(1, 1) end return utf8.
 -- with :read / :write / :close (Lua's own file object). Looked for as given,
 -- then in data/.
 function createInput(path)
-  local f = io.open(path, "rb") or io.open("data/" .. path, "rb")
+  local f = openData(path, "rb")
   if not f then io.stderr:write("createInput: could not open " .. tostring(path) .. "\n") end
   return f
 end
 function createOutput(path)
-  local f, why = io.open(path, "wb")
+  local f, why = openOut(path, "wb")
   if not f then io.stderr:write("createOutput: could not write " .. tostring(path) .. " (" .. tostring(why) .. ")\n") end
   return f
 end
@@ -924,7 +951,7 @@ do
     return wrap(t)
   end
   function saveXML(xml, path)
-    local f = io.open(path, "w")
+    local f = openOut(path, "w")
     if not f then io.stderr:write("saveXML: could not write " .. tostring(path) .. "\n") return false end
     f:write('<?xml version="1.0" encoding="UTF-8"?>\n', xml:format(2))
     f:close()
@@ -948,16 +975,14 @@ do
   function Writer:flush() if self.f then self.f:flush() end end
   function Writer:close() if self.f then self.f:close() self.f = nil end end
   function createWriter(path)
-    local dir = tostring(path):match("^(.*)/[^/]*$")
-    if dir and dir ~= "" then os.execute((package.config:sub(1, 1) == "\\" and 'mkdir "' or 'mkdir -p "') .. dir .. '"') end
-    local f, why = io.open(path, "w")
+    local f, why = openOut(path, "w")
     if not f then io.stderr:write("createWriter: " .. tostring(why) .. "\n") end
     return setmetatable({ f = f }, Writer)
   end
   function Reader:readLine() if self.f then return self.f:read("l") end end
   function Reader:close() if self.f then self.f:close() self.f = nil end end
   function createReader(path)
-    local f = io.open(path, "r") or io.open("data/" .. tostring(path), "r")
+    local f = openData(path, "r")
     if not f then io.stderr:write("createReader: could not open " .. tostring(path) .. "\n") end
     return setmetatable({ f = f }, Reader)
   end
@@ -2002,13 +2027,10 @@ do
   end
 
   function loadTable(path, opts)
-    local f = io.open(path, "rb")
+    local f = openData(path, "rb")
     if not f then
-      f = io.open("data/" .. tostring(path), "rb")
-      if not f then
-        io.stderr:write("loadTable: could not open " .. tostring(path) .. "\n")
-        return nil
-      end
+      io.stderr:write("loadTable: could not open " .. tostring(path) .. "\n")
+      return nil
     end
     local text = f:read("a"):gsub("^\xEF\xBB\xBF", "")
     f:close()
@@ -2043,7 +2065,7 @@ do
       if v:find('[",\t\r\n]') then v = '"' .. v:gsub('"', '""') .. '"' end
       return v
     end
-    local f, why = io.open(path, "w")
+    local f, why = openOut(path, "w")
     if not f then
       io.stderr:write("saveTable: could not write " .. tostring(path) .. " (" .. tostring(why) .. ")\n")
       return false
@@ -2211,7 +2233,7 @@ do
     function L:print() for i, x in ipairs(self.v) do print(string.format(line, i - 1, x)) end end
     -- save("file.txt"): one value per line
     function L:save(path)
-      local f, why = io.open(path, "w")
+      local f, why = openOut(path, "w")
       if not f then io.stderr:write(kind .. ":save(): could not write " .. tostring(path) .. " (" .. tostring(why) .. ")\n") return false end
       for _, x in ipairs(self.v) do f:write(tostring(x), "\n") end
       f:close()
@@ -2387,7 +2409,7 @@ do
     function D:print() for _, k in ipairs(self.k) do print(k .. " = " .. tostring(self.v[k])) end end
     -- save("file.tsv"): key, a tab, the value, one entry per line
     function D:save(path)
-      local f, why = io.open(path, "w")
+      local f, why = openOut(path, "w")
       if not f then io.stderr:write(kind .. ":save(): could not write " .. tostring(path) .. " (" .. tostring(why) .. ")\n") return false end
       for _, k in ipairs(self.k) do f:write(k, "\t", tostring(self.v[k]), "\n") end
       f:close()

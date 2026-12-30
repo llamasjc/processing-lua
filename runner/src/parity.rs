@@ -59,7 +59,9 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
         Ok(())
     })?)?;
     g.set("__imgSave", lua.create_function(|_, (id, path): (i64, LuaString)| {
-        Ok((id.max(0) as u64).save(&path.to_string_lossy()))
+        let path = path.to_string_lossy();
+        crate::make_folder(&path);
+        Ok((id.max(0) as u64).save(&path))
     })?)?;
     // a color read from an image, packed like color()
     g.set("__imgGet", lua.create_function(|_, (id, x, y): (i64, f64, f64)| {
@@ -117,6 +119,12 @@ pub fn register(lua: &Lua) -> LuaResult<()> {
         Ok(match name { Some(n) => engine::sketch_path_of(&n), None => engine::sketch_path() })
     })?)?;
     g.set("sketchFile", lua.create_function(|_, name: String| Ok(engine::sketch_path_of(&name)))?)?;
+    // for the readers and writers in prelude.lua
+    g.set("__dataFile", lua.create_function(|_, name: LuaString| {
+        let p = crate::in_data(&name);
+        Ok(if p == name.to_string_lossy() { engine::data_path(&p) } else { p })
+    })?)?;
+    g.set("__makeFolder", lua.create_function(|_, name: LuaString| { crate::make_folder(&name.to_string_lossy()); Ok(()) })?)?;
     g.set("dataPath", lua.create_function(|_, name: String| Ok(engine::data_path(&name)))?)?;
     g.set("dataFile", lua.create_function(|_, name: String| Ok(engine::data_path(&name)))?)?;
     g.set("savePath", lua.create_function(|_, name: String| Ok(engine::save_path(&name)))?)?;
