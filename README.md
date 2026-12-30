@@ -1,6 +1,6 @@
 # Lua Mode for Processing 4
 
-Write Processing sketches in Lua. Run them in the IDE, export to LOVE2D, or paste directly into Roblox — same file, no changes.
+Write Processing sketches in Lua. Run them in the IDE, or export simple 2D ones to LOVE2D and Roblox.
 
 ```lua
 function setup()
@@ -217,7 +217,7 @@ XML, tables and bytes already did).
 
 ## Roblox
 
-Open your sketch in the Processing IDE and choose **Sketch > Export for Roblox...**
+Open your sketch in the Processing IDE and choose **File > Export for Roblox...**
 
 This writes a single `.lua` file with the backend require boilerplate prepended. Drop it into a LocalScript in Roblox Studio. You need two ModuleScripts in ReplicatedStorage:
 - `Processing` — `mode/lua/processing.lua`
@@ -227,14 +227,15 @@ This writes a single `.lua` file with the backend require boilerplate prepended.
 
 Two ways to run a sketch in LOVE2D:
 
-**From the IDE:** Choose **Sketch > Export for LOVE2D...** and pick an output
-folder. The exporter writes a self-contained game folder:
+**From the IDE:** Choose **File > Export for LOVE2D...** and pick where
+to put it. The exporter writes a self-contained game folder there:
 
 ```
 MySketch-love2d/
   main.lua          ← loads the sketch and drives the LOVE2D event loop
-  conf.lua          ← minimal LOVE2D config (hidden window until size() runs)
+  conf.lua          ← minimal LOVE2D config
   MySketch.lua      ← your sketch source
+  data/             ← a copy of the sketch's data folder, if it has one
   processing/       ← processing.lua + backends/love2d.lua
 ```
 
@@ -249,8 +250,11 @@ love . --sketch examples/Basics/Paint/Paint.lua
 love . --sketch "examples/Export/LOVE2D Starter/LOVE2D Starter.lua"
 ```
 
-Either way, the sketch file is unchanged — same `.lua` source in the IDE,
-LOVE2D, and Roblox.
+The LOVE2D and Roblox exports cover basic 2D drawing, text, mouse and keyboard;
+LOVE2D also loads images. 3D, shaders, video and the data functions
+(`loadStrings`, `loadJSON`...) only work in the IDE and in Export Application.
+LOVE2D runs LuaJIT and Roblox runs Luau, not Lua 5.4: LuaJIT has no `//`, for
+example.
 
 ## License
 

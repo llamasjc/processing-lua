@@ -45,7 +45,7 @@ public final class LuaExporter {
         "local P       = require(game.ReplicatedStorage.Processing)\n" +
         "local Backend = require(game.ReplicatedStorage.ProcessingBackendRoblox)\n" +
         "P.setBackend(Backend)\n" +
-        "P.inject(_ENV)\n" +
+        "P.inject(getfenv())\n" +
         "\n";
 
     private LuaExporter() {}
@@ -60,11 +60,32 @@ public final class LuaExporter {
         StringBuilder sb = new StringBuilder();
         sb.append(ROBLOX_HEADER);
         appendTabs(sketch, sb);
-        sb.append("\nP.run()\n");
+        sb.append("\nP.run(getfenv())\n");
         Files.writeString(dest.toPath(), sb.toString(), StandardCharsets.UTF_8);
     }
 
+    /** Would this file show up as a tab of the sketch in this folder? */
+    static boolean becomesTab(File file, File sketchFolder) {
+        String n = file.getName().toLowerCase();
+        return (n.endsWith(".lua") || n.endsWith(".pde"))
+            && file.getAbsoluteFile().getParentFile().toPath().normalize()
+                   .equals(sketchFolder.getAbsoluteFile().toPath().normalize());
+    }
+
     // ── LOVE2D ────────────────────────────────────────────────────────────────
+
+    /**
+     * Where a LOVE2D export goes when {@code picked} was chosen: a
+     * {@code <sketch>-love2d} folder in it, so main.lua and the rest never land
+     * between files that were already there. A new or empty folder, or an
+     * earlier export, is used as it is.
+     */
+    static File love2dFolder(File picked, String sketchName) {
+        String name = sketchName + "-love2d";
+        String[] there = picked.list();
+        if (there == null || there.length == 0 || picked.getName().equals(name)) return picked;
+        return new File(picked, name);
+    }
 
     /**
      * Export a self-contained LOVE2D game folder to {@code destDir}.
@@ -81,7 +102,9 @@ public final class LuaExporter {
             throws IOException {
         destDir.mkdirs();
 
+        // main.lua and conf.lua are LOVE2D's own
         String sketchName = sketch.getName();
+        if (sketchName.equals("main") || sketchName.equals("conf")) sketchName += "_sketch";
 
         // 1. Write concatenated sketch source
         StringBuilder sketchSrc = new StringBuilder();
@@ -99,6 +122,9 @@ public final class LuaExporter {
         }
         File luaDest = new File(destDir, "processing");
         copyDirectory(luaSrc, luaDest);
+
+        // the sketch's pictures and other files
+        copyDirectory(new File(sketch.getFolder(), "data"), new File(destDir, "data"));
 
         // 3. Write a self-contained main.lua that wires everything up
         String mainLua =
@@ -125,6 +151,7 @@ public final class LuaExporter {
             "end\n" +
             "\n" +
             "local sketchEnv = setmetatable({}, { __index = _G })\n" +
+            "Processing.inject(sketchEnv)   -- before the sketch: its top lines may use them\n" +
             "setfenv(chunk, sketchEnv)\n" +
             "local ok, runErr = pcall(chunk)\n" +
             "if not ok then\n" +

@@ -13,7 +13,7 @@
 local P       = require(game.ReplicatedStorage.Processing)
 local Backend = require(game.ReplicatedStorage.ProcessingBackendRoblox)
 P.setBackend(Backend)
-P.inject(_ENV)
+P.inject(getfenv())
 
 -- ── Sketch ──────────────────────────────────────────────────────────────────
 
@@ -79,4 +79,4 @@ function draw()
   text("Processing for Lua on Roblox   |   " .. frameCount .. " frames", 10, 20)
 end
 
-P.run()
+P.run(getfenv())

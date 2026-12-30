@@ -131,6 +131,27 @@ class LuaExporterTest {
         assertTrue(posA < posB && posB < posC, "Tabs should appear in order");
     }
 
+    // ── where exports go ──────────────────────────────────────────────────────
+
+    @Test
+    void robloxFileInSketchFolder_wouldBecomeTab(@TempDir Path tmp) {
+        File sketch = tmp.resolve("two").toFile();
+        assertTrue(LuaExporter.becomesTab(new File(sketch, "two_roblox.lua"), sketch));
+        assertFalse(LuaExporter.becomesTab(tmp.resolve("two_roblox.lua").toFile(), sketch));
+        assertFalse(LuaExporter.becomesTab(new File(sketch, "two_roblox.txt"), sketch));
+    }
+
+    @Test
+    void love2dExport_getsItsOwnFolder(@TempDir Path tmp) throws IOException {
+        File book = tmp.resolve("sketchbook").toFile();
+        assertEquals(book, LuaExporter.love2dFolder(book, "two"), "a new folder is used as it is");
+        new File(book, "other").mkdirs();
+        File dest = new File(book, "two-love2d");
+        assertEquals(dest, LuaExporter.love2dFolder(book, "two"));
+        new File(dest, "x").mkdirs();
+        assertEquals(dest, LuaExporter.love2dFolder(dest, "two"), "exporting again goes to the same folder");
+    }
+
     // ── buildLineOffsets (via TsLuaTokenMarker) is tested separately ─────────
     // ── Roblox / LOVE2D end-to-end templates are tested by integration examples
 }

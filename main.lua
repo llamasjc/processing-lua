@@ -76,7 +76,7 @@ Processing.setBackend(Love2DBack)
 --
 -- We load the sketch with loadfile() so Lua error messages include the real
 -- file path, matching what luamode-runner does (it sets the chunk name to the
--- sketch path).  Processing globals are injected by P.run() before setup() runs.
+-- sketch path).
 
 local chunk, err = loadfile(sketchPath)
 if not chunk then
@@ -87,8 +87,9 @@ end
 
 -- Create a sketch environment inheriting from _G so standard Lua libs
 -- (math, string, table, io, …) are available to the sketch.
--- Processing globals are injected by P.run() before setup() is called.
+-- Processing globals go in before the sketch runs: its top lines may use them.
 local sketchEnv = setmetatable({}, { __index = _G })
+Processing.inject(sketchEnv)
 
 -- Bind the chunk to the sketch environment so that top-level assignments
 -- (function setup() … end) land in sketchEnv instead of _G.

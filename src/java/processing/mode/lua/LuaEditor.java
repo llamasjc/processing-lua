@@ -401,12 +401,20 @@ public class LuaEditor extends Editor {
     }
 
     private void handleRobloxExport(ActionEvent e) {
-        JFileChooser fc = new JFileChooser(sketch.getFolder());
-        fc.setSelectedFile(new File(sketch.getFolder(), sketch.getName() + "_roblox.lua"));
+        // not in the sketch folder: a .lua file there becomes a tab of the sketch,
+        // and then the sketch doesn't run any more
+        File start = Base.getSketchbookFolder();
+        JFileChooser fc = new JFileChooser(start);
+        fc.setSelectedFile(new File(start, sketch.getName() + "_roblox.lua"));
         fc.setDialogTitle("Export for Roblox (save as LocalScript)");
-        if (fc.showSaveDialog(null) != JFileChooser.APPROVE_OPTION) return;
+        if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
         File dest = fc.getSelectedFile();
+        if (LuaExporter.becomesTab(dest, sketch.getFolder())) {
+            statusError("Pick a folder outside the sketch: a .lua file in it would become one of its tabs.");
+            return;
+        }
         try {
+            sketch.getCurrentCode().setProgram(getText());   // what is in the editor, saved or not
             LuaExporter.exportRoblox(sketch, dest);
             statusNotice("Exported to " + dest.getName());
         } catch (Exception ex) {
@@ -416,14 +424,13 @@ public class LuaEditor extends Editor {
     }
 
     private void handleLove2dExport(ActionEvent e) {
-        JFileChooser fc = new JFileChooser(sketch.getFolder().getParentFile());
+        JFileChooser fc = new JFileChooser(Base.getSketchbookFolder());
         fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-        fc.setSelectedFile(new File(sketch.getFolder().getParentFile(),
-                                    sketch.getName() + "-love2d"));
-        fc.setDialogTitle("Export for LOVE2D (choose output folder)");
-        if (fc.showSaveDialog(null) != JFileChooser.APPROVE_OPTION) return;
-        File dest = fc.getSelectedFile();
+        fc.setDialogTitle("Export for LOVE2D (where to put the " + sketch.getName() + "-love2d folder)");
+        if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
+        File dest = LuaExporter.love2dFolder(fc.getSelectedFile(), sketch.getName());
         try {
+            sketch.getCurrentCode().setProgram(getText());   // what is in the editor, saved or not
             LuaExporter.exportLove2d(sketch, dest, luaMode.getFolder());
             statusNotice("Exported to " + dest.getName() + "/");
         } catch (Exception ex) {

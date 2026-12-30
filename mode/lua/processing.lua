@@ -4,7 +4,7 @@
 
   Usage (Roblox):
     local P = require(game.ReplicatedStorage.Processing)
-    P.inject(_ENV)          -- puts all Processing globals into your script scope
+    P.inject(getfenv())     -- puts all Processing globals into your script scope
     local Backend = require(game.ReplicatedStorage.ProcessingRoblox)
     P.setBackend(Backend)
 
@@ -22,11 +22,11 @@
 
   Usage (LOVE2D / CLI):
     local P = require("processing")
-    P.inject(_ENV)
+    P.inject(getfenv())
     local Backend = require("backends.love2d")
     P.setBackend(Backend)
     -- ... same sketch code
-    P.run()
+    P.run(getfenv())
 ]]
 
 local P = {}
@@ -164,6 +164,16 @@ local _state = {
 
 local _backend = nil
 
+-- The sketch's globals. width, mouseX, key... are copied into them by sync(),
+-- because a sketch reads its own globals, not the fields of P.
+local _env = nil
+local _live = { "width", "height", "frameCount", "mouseX", "mouseY", "pmouseX", "pmouseY",
+                "mouseIsPressed", "mouseButton", "keyIsPressed", "key", "keyCode" }
+local function sync()
+  if not _env then return end
+  for _, name in ipairs(_live) do _env[name] = P[name] end
+end
+
 function P.setBackend(b)
   _backend = b
   if b.init then b.init(_state) end
@@ -276,6 +286,7 @@ function P.size(w, h)
   _state.height = h
   P.width       = w
   P.height      = h
+  sync()
   if _backend and _backend.createCanvas then
     _backend.createCanvas(w, h)
   end
@@ -781,14 +792,20 @@ function P.lerp(start, stop, amt)
   return start + (stop - start) * amt
 end
 
-function P.dist(x1, y1, x2, y2)
+-- dist(x1, y1, x2, y2), or dist(x1, y1, z1, x2, y2, z2)
+function P.dist(x1, y1, x2, y2, y3, z3)
+  if z3 then
+    local a, b, c = y2 - x1, y3 - y1, z3 - x2
+    return math.sqrt(a*a + b*b + c*c)
+  end
   local dx = x2 - x1
   local dy = y2 - y1
   return math.sqrt(dx*dx + dy*dy)
 end
 
-function P.mag(a, b)
-  return math.sqrt(a*a + b*b)
+function P.mag(a, b, c)
+  c = c or 0
+  return math.sqrt(a*a + b*b + c*c)
 end
 
 -- Trig
@@ -798,7 +815,8 @@ function P.tan(a)   return math.tan(a) end
 function P.asin(v)  return math.asin(v) end
 function P.acos(v)  return math.acos(v) end
 function P.atan(v)  return math.atan(v) end
-function P.atan2(y, x) return math.atan(y, x) end  -- Lua 5.3+ / Luau
+-- LuaJIT (LOVE2D) and Luau (Roblox) have math.atan2; Lua 5.3+ has math.atan(y, x)
+P.atan2 = math.atan2 or math.atan
 function P.degrees(r) return r * (180 / math.pi) end
 function P.radians(d) return d * (math.pi / 180) end
 
@@ -940,7 +958,7 @@ end
 function P.loop()    _state.isLooping = true  end
 function P.noLoop()  _state.isLooping = false end
 function P.redraw()
-  -- Force a single draw call
+  _state.redraw = true
   if _backend and _backend.redraw then _backend.redraw() end
 end
 
@@ -966,8 +984,6 @@ end
 
 -- Backends call these to push events into Processing state
 function P._setMouse(mx, my, pressed, button)
-  _state.pmouseX         = _state.mouseX
-  _state.pmouseY         = _state.mouseY
   _state.mouseX          = mx
   _state.mouseY          = my
   _state.mouseIsPressed  = pressed or false
@@ -978,6 +994,7 @@ function P._setMouse(mx, my, pressed, button)
   P.pmouseY              = _state.pmouseY
   P.mouseIsPressed       = _state.mouseIsPressed
   P.mouseButton          = button
+  sync()
 end
 
 function P._setKey(pressed, k, code)
@@ -987,6 +1004,13 @@ function P._setKey(pressed, k, code)
   P.keyIsPressed      = pressed
   P.key               = k or ""
   P.keyCode           = code or 0
+  sync()
+end
+
+-- Calls one of the sketch's event functions, if it has it
+function P._event(name, ...)
+  local f = _env and rawget(_env, name)
+  if type(f) == "function" then f(...) end
 end
 
 -- ============================================================
@@ -995,16 +1019,33 @@ end
 
 -- Called once per frame from the backend's loop
 function P._frame(env)
-  -- Update exported globals from state
+  -- noLoop() in setup() still draws once, and redraw() draws once more
+  if not (_state.isLooping or _state.redraw or _state.frameCount == 0) then return end
+  _state.redraw = false
+
+  -- frameCount is 1 the first time draw() runs, as in Processing
+  _state.frameCount = _state.frameCount + 1
   P.frameCount = _state.frameCount
+  _state.ds.transform = { 1, 0, 0, 1, 0, 0 }     -- every frame starts untransformed
+  _state.stack = {}
+  sync()
 
   -- Call user's draw()
-  if _state.isLooping then
-    local drawFn = env and env.draw or rawget(_G or {}, "draw")
-    if drawFn then drawFn() end
-  end
+  local drawFn = env and env.draw or rawget(_G or {}, "draw")
+  if drawFn then drawFn() end
 
-  _state.frameCount = _state.frameCount + 1
+  -- pmouseX and pmouseY: where the mouse was a frame ago
+  _state.pmouseX, _state.pmouseY = _state.mouseX, _state.mouseY
+  P.pmouseX, P.pmouseY = _state.pmouseX, _state.pmouseY
+end
+
+-- Backends ask before each screen refresh whether it's time for the next
+-- frame, so frameRate(10) holds and a 144 Hz screen doesn't run sketches faster.
+local _nextFrame = 0
+function P._due(seconds)
+  if seconds + 0.004 < _nextFrame then return false end
+  _nextFrame = math.max(_nextFrame + 1 / math.max(_state.targetFPS or 60, 0.001), seconds)
+  return true
 end
 
 --[[
@@ -1018,14 +1059,16 @@ end
     function env.draw() ... end
     P.run(env)
 
-  Or use P.inject(_ENV) and call P.run() with no argument to use
-  the global scope (works in Roblox LocalScript top-level).
+  Or use P.inject(getfenv()) and P.run(getfenv()): in Roblox a script's
+  globals are in getfenv(). There is no _ENV there, and _G is something else.
 ]]
 function P.run(env)
   env = env or _G or {}
 
   -- Inject globals into env so the sketch can call them unqualified
-  P.inject(env)
+  -- (unless it was done before the sketch loaded, or it would undo what the
+  -- sketch defined under the same names)
+  if _env ~= env then P.inject(env) end
 
   if not _backend then
     error("No backend set. Call P.setBackend(backend) before P.run().")
@@ -1092,6 +1135,7 @@ local _globalNames = {
 }
 
 function P.inject(env)
+  _env = env
   for _, name in ipairs(_globalNames) do
     if P[name] ~= nil then
       env[name] = P[name]

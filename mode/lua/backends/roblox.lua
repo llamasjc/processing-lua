@@ -6,7 +6,7 @@
     local P       = require(game.ReplicatedStorage.Processing)
     local Backend = require(game.ReplicatedStorage.ProcessingBackendRoblox)
     P.setBackend(Backend)
-    P.inject(_ENV)
+    P.inject(getfenv())
 
     function setup()
       size(600, 400)
@@ -19,16 +19,19 @@
       ellipse(mouseX, mouseY, 60, 60)
     end
 
-    P.run()
+    P.run(getfenv())
 
-  Note: EditableImage requires the API service to be enabled in
-  game settings (beta feature as of 2024). All coordinates are
-  screen pixels relative to the ScreenGui anchor.
+  Note: published games need "Allow Mesh / Image APIs" turned on
+  (Studio: Experience Settings > Security). An EditableImage is at most
+  1024 x 1024; a bigger size() is drawn at that size. All coordinates
+  are pixels of the canvas.
 ]]
 
 local RunService      = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Players         = game:GetService("Players")
+local AssetService    = game:GetService("AssetService")
+local GuiService      = game:GetService("GuiService")
 
 local Backend = {}
 
@@ -43,6 +46,17 @@ local _W, _H     = 100, 100
 local _startTime = 0
 local _pState    = nil   -- reference to Processing._state
 local _P         = nil   -- reference to the Processing module
+local _textLabels = {}   -- what text() put on screen since the last frame
+
+-- DrawRectangle doesn't take a position outside the image, so a rectangle
+-- that is partly off the canvas is cut to the part on it
+local function fillRect(x, y, w, h, col, transparency, combine)
+  if not _canvas then return end
+  local x2, y2 = math.min(x + w, _W), math.min(y + h, _H)
+  x, y = math.max(x, 0), math.max(y, 0)
+  if x2 <= x or y2 <= y then return end
+  _canvas:DrawRectangle(Vector2.new(x, y), Vector2.new(x2 - x, y2 - y), col, transparency, combine)
+end
 
 -- Convert a Processing {r,g,b,a} color to Roblox Color3 + alpha
 local function toRoblox(c)
@@ -59,7 +73,7 @@ function Backend.init(pState)
 end
 
 function Backend.createCanvas(w, h)
-  _W, _H = w, h
+  _W, _H = math.clamp(math.floor(w), 1, 1024), math.clamp(math.floor(h), 1, 1024)
 
   -- Clean up any previous canvas
   if _gui then _gui:Destroy() end
@@ -84,13 +98,13 @@ function Backend.createCanvas(w, h)
   _label.ScaleType   = Enum.ScaleType.Stretch
   _label.Parent      = _gui
 
-  -- Create EditableImage attached to the label
-  _canvas = Instance.new("EditableImage")
-  _canvas.Size   = Vector2.new(w, h)
-  _canvas.Parent = _label
+  -- The image the sketch draws on, shown by the label
+  _canvas = AssetService:CreateEditableImage({ Size = Vector2.new(_W, _H) })
+  if not _canvas then error("size(): Roblox has no memory left for the canvas") end
+  _label.ImageContent = Content.fromObject(_canvas)
 
-  -- Clear to black
-  _canvas:DrawRectangle(Vector2.zero, Vector2.new(w, h), Color3.new(0,0,0), 0, Enum.ImageCombineType.Overwrite)
+  -- Processing's light gray
+  fillRect(0, 0, _W, _H, Color3.new(0.8, 0.8, 0.8), 0, Enum.ImageCombineType.Overwrite)
 end
 
 -- ============================================================
@@ -98,11 +112,9 @@ end
 -- ============================================================
 
 function Backend.background(c)
-  if not _canvas then return end
   local col, _ = toRoblox(c)
-  _canvas:DrawRectangle(
-    Vector2.zero,
-    Vector2.new(_W, _H),
+  fillRect(
+    0, 0, _W, _H,
     col,
     1 - c.a,              -- Roblox transparency is inverted (0 = opaque)
     Enum.ImageCombineType.Overwrite
@@ -156,9 +168,9 @@ function Backend.point(x, y, ds)
   if not ds.hasStroke then return end
   local col, a = toRoblox(ds.strokeColor)
   local w = ds.strokeWeight
-  _canvas:DrawRectangle(
-    Vector2.new(math.floor(x - w*0.5), math.floor(y - w*0.5)),
-    Vector2.new(math.ceil(w), math.ceil(w)),
+  fillRect(
+    math.floor(x - w*0.5), math.floor(y - w*0.5),
+    math.ceil(w), math.ceil(w),
     col, rbxAlpha(a),
     Enum.ImageCombineType.AlphaBlend
   )
@@ -201,9 +213,9 @@ local function scanlineFill(verts, col, alpha)
       local lx = math.max(math.floor(intersections[k]), 0)
       local rx = math.min(math.ceil(intersections[k+1]), _W - 1)
       if rx >= lx then
-        _canvas:DrawRectangle(
-          Vector2.new(lx, y),
-          Vector2.new(rx - lx + 1, 1),
+        fillRect(
+          lx, y,
+          rx - lx + 1, 1,
           col, rbxAlpha(alpha),
           Enum.ImageCombineType.AlphaBlend
         )
@@ -236,7 +248,7 @@ function Backend.rect(x1, y1, x2, y2, x3, y3, x4, y4, w, h, cornerR, ds)
 
     if ds.hasFill then
       local col, a = toRoblox(ds.fillColor)
-      _canvas:DrawRectangle(Vector2.new(lx, ty), Vector2.new(rw, rh), col, rbxAlpha(a), Enum.ImageCombineType.AlphaBlend)
+      fillRect(lx, ty, rw, rh, col, rbxAlpha(a), Enum.ImageCombineType.AlphaBlend)
     end
     if ds.hasStroke then
       local col, a = toRoblox(ds.strokeColor)
@@ -482,12 +494,9 @@ function Backend.text(str, x, y, w, h, ds)
   lbl.TextXAlignment = Enum.TextXAlignment.Left
   lbl.TextYAlignment = Enum.TextYAlignment.Top
   lbl.Parent = _gui
-  -- Labels rendered by text() are ephemeral: clear them each frame
-  -- via the _textLabels table below
+  -- Labels rendered by text() are ephemeral: cleared before each frame
   table.insert(_textLabels, lbl)
 end
-
-local _textLabels = {}
 
 local function clearTextLabels()
   for _, lbl in ipairs(_textLabels) do
@@ -508,60 +517,70 @@ end
 -- Input
 -- ============================================================
 
-local function setupInput(P)
-  -- Mouse position (relative to the canvas label)
-  RunService.RenderStepped:Connect(function()
-    local mousePos = UserInputService:GetMouseLocation()
-    if _label then
-      local absPos  = _label.AbsolutePosition
-      local mx = mousePos.X - absPos.X
-      local my = mousePos.Y - absPos.Y
-      local pressed = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
-      local btn = nil
-      if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then btn = "LEFT"
-      elseif UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then btn = "RIGHT"
-      elseif UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton3) then btn = "CENTER"
-      end
-      P._setMouse(mx, my, pressed, btn)
-    end
-  end)
+-- Roblox's name for a key -> Processing's key and keyCode
+local function keyNames(P, code)
+  local coded = { Up = P.UP, Down = P.DOWN, Left = P.LEFT, Right = P.RIGHT,
+                  LeftShift = P.SHIFT, RightShift = P.SHIFT, LeftControl = P.CONTROL, RightControl = P.CONTROL,
+                  LeftAlt = P.ALT, RightAlt = P.ALT }
+  if coded[code.Name] then return P.CODED, coded[code.Name] end
+  local v = code.Value                    -- the character's code, for keys that have one
+  if v == 13 then return "\n", 10 end      -- Enter
+  if v < 1 or v > 127 then return P.CODED, 0 end
+  local k = string.char(v)
+  if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.RightShift) then
+    k = string.upper(k)
+  end
+  return k, string.byte(string.upper(k))    -- 65 for a and A, as in Processing
+end
 
-  -- Key events
-  UserInputService.InputBegan:Connect(function(input, gameProcessed)
+local buttons = {
+  [Enum.UserInputType.MouseButton1] = "LEFT",
+  [Enum.UserInputType.MouseButton2] = "RIGHT",
+  [Enum.UserInputType.MouseButton3] = "CENTER",
+}
+local _pressed = nil     -- the mouse button held down
+
+local function updateMouse(P)
+  if not _label then return end
+  -- GetMouseLocation counts from the top of the screen, AbsolutePosition
+  -- from below Roblox's top bar
+  local pos = UserInputService:GetMouseLocation() - GuiService:GetGuiInset() - _label.AbsolutePosition
+  P._setMouse(pos.X, pos.Y, _pressed ~= nil, _pressed or P.mouseButton)
+end
+
+local function setupInput(P)
+  local dragged = false
+
+  UserInputService.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.Keyboard then
-      local keyName = input.KeyCode.Name
-      P._setKey(true, keyName, input.KeyCode.Value)
-      -- Call sketch's keyPressed() if defined
-      local kp = rawget(_G or {}, "keyPressed")
-      if type(kp) == "function" then kp() end
-    end
-    -- Mouse buttons
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-    or input.UserInputType == Enum.UserInputType.MouseButton2
-    or input.UserInputType == Enum.UserInputType.MouseButton3 then
-      local mp = rawget(_G or {}, "mousePressed")
-      if type(mp) == "function" then mp() end
+      P._setKey(true, keyNames(P, input.KeyCode))
+      P._event("keyPressed")
+    elseif buttons[input.UserInputType] then
+      _pressed, dragged = buttons[input.UserInputType], false
+      updateMouse(P)
+      P._event("mousePressed")
     end
   end)
 
   UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.Keyboard then
-      P._setKey(false, "", 0)
-      local kr = rawget(_G or {}, "keyReleased")
-      if type(kr) == "function" then kr() end
-    end
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-    or input.UserInputType == Enum.UserInputType.MouseButton2
-    or input.UserInputType == Enum.UserInputType.MouseButton3 then
-      local mr = rawget(_G or {}, "mouseReleased")
-      if type(mr) == "function" then mr() end
+      P._setKey(false, keyNames(P, input.KeyCode))
+      P._event("keyReleased")
+    elseif buttons[input.UserInputType] then
+      _pressed = nil
+      updateMouse(P)
+      P._event("mouseReleased")
+      if not dragged then P._event("mouseClicked") end
     end
   end)
 
   UserInputService.InputChanged:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseMovement then
-      local mm = rawget(_G or {}, "mouseMoved")
-      if type(mm) == "function" then mm() end
+      if _pressed then dragged = true end
+      updateMouse(P)
+      P._event(_pressed and "mouseDragged" or "mouseMoved")
+    elseif input.UserInputType == Enum.UserInputType.MouseWheel then
+      P._event("mouseWheel", -input.Position.Z)
     end
   end)
 end
@@ -582,10 +601,10 @@ function Backend.run(env, pState, P)
 
   -- Connect to RenderStepped for the draw loop
   RunService.RenderStepped:Connect(function(dt)
-    -- Clear text overlays from the previous frame
-    clearTextLabels()
-
-    -- Run P's frame logic
+    if not P._due(os.clock()) then return end
+    -- a frame that draw() won't run in keeps its text
+    if pState.isLooping or pState.redraw then clearTextLabels() end
+    updateMouse(P)
     P._frame(env)
   end)
 end
