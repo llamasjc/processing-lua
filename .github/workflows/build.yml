@@ -166,9 +166,10 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            runner/target
-          key: cargo-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('runner/Cargo.toml', 'runner/Cargo.lock') }}
-          restore-keys: cargo-${{ runner.arch }}-${{ matrix.target }}-
+          # only the downloads: compiled files can come back damaged from a cache
+          # saved on a Mac, and then the compiler crashes
+          key: cargo-downloads-${{ matrix.target }}-${{ hashFiles('runner/Cargo.toml', 'runner/Cargo.lock') }}
+          restore-keys: cargo-downloads-${{ matrix.target }}-
 
       - name: Build luamode-runner
         working-directory: runner
@@ -281,10 +282,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             runner/target-libprocessing
-          key: lp-${{ runner.arch }}-${{ matrix.platform }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('runner/Cargo.lock') }}-${{ hashFiles('runner/src/**') }}
+          key: lp2-${{ runner.arch }}-${{ matrix.platform }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('runner/Cargo.lock') }}-${{ hashFiles('runner/src/**') }}
           restore-keys: |
-            lp-${{ runner.arch }}-${{ matrix.platform }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('runner/Cargo.lock') }}-
-            lp-${{ runner.arch }}-${{ matrix.platform }}-${{ env.RUSTUP_TOOLCHAIN }}-
+            lp2-${{ runner.arch }}-${{ matrix.platform }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('runner/Cargo.lock') }}-
+            lp2-${{ runner.arch }}-${{ matrix.platform }}-${{ env.RUSTUP_TOOLCHAIN }}-
 
       - name: Build
         working-directory: runner
@@ -292,6 +293,11 @@ jobs:
         env:
           CARGO_INCREMENTAL: "0"
         run: cargo build --release --features libprocessing --target-dir target-libprocessing ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+
+      # without this, files just written can end up damaged in a cache saved on a Mac
+      - name: Write everything to disk (macOS)
+        if: always() && runner.os == 'macOS'
+        run: sync && sudo purge
 
       # saved even when the build failed, so the next run starts from what got done
       - name: Save compiled crates
@@ -303,7 +309,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             runner/target-libprocessing
-          key: lp-${{ runner.arch }}-${{ matrix.platform }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('runner/Cargo.lock') }}-${{ hashFiles('runner/src/**') }}
+          key: lp2-${{ runner.arch }}-${{ matrix.platform }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('runner/Cargo.lock') }}-${{ hashFiles('runner/src/**') }}
 
       # GLFW 3.4 ships next to the runner, so nobody has to install it. On macOS
       # and Windows glfw-sys downloads it while building; the Mac one that goes
